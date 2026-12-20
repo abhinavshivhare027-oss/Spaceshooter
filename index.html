@@ -1,1 +1,229 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Space Defender - Live Game</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background: #05070d;
+      color: #fff;
+      font-family: 'Segoe UI', sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    #gameBox {
+      position: relative;
+      width: 100%;
+      max-width: 440px;
+      height: 100vh;
+      max-height: 740px;
+      background: radial-gradient(circle at top, #101935, #05070d);
+      border: 1px solid #1e293b;
+      overflow: hidden;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud {
+      position: absolute;
+      top: 14px; left: 16px; right: 16px;
+      display: flex;
+      justify-content: space-between;
+      font-weight: bold;
+      font-size: 16px;
+      pointer-events: none;
+    }
+    #overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(5, 7, 13, 0.85);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 20px;
+    }
+    #overlay h1 { font-size: 28px; color: #38bdf8; margin-bottom: 10px; }
+    #overlay p { font-size: 14px; color: #cbd5e1; margin-bottom: 20px; line-height: 1.5; }
+    #startBtn {
+      background: linear-gradient(135deg, #0284c7, #38bdf8);
+      color: #03111a;
+      border: none;
+      padding: 13px 32px;
+      font-size: 17px;
+      font-weight: bold;
+      border-radius: 28px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="gameBox">
+    <div id="hud">
+      <span>Score: <span id="scoreEl">0</span></span>
+      <span>Lives: <span id="livesEl">❤️❤️❤️</span></span>
+    </div>
+    <canvas id="canvas"></canvas>
+    <div id="overlay">
+      <h1 id="titleEl">🚀 Space Defender</h1>
+      <p id="descEl">उल्कापिंडों (Asteroids) को नष्ट करें और अपने स्पेसशिप को बचाएं!<br>मोबाइल पर उंगली से स्लाइड करें या कीबोर्ड की ← → कुंजी दबाएं।</p>
+      <button id="startBtn">गेम शुरू करें</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const overlay = document.getElementById("overlay");
+    const startBtn = document.getElementById("startBtn");
+    const scoreEl = document.getElementById("scoreEl");
+    const livesEl = document.getElementById("livesEl");
+    const titleEl = document.getElementById("titleEl");
+    const descEl = document.getElementById("descEl");
+
+    let W, H;
+    function resize() {
+      W = canvas.width = canvas.parentElement.clientWidth;
+      H = canvas.height = canvas.parentElement.clientHeight;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    let playing = false, score = 0, lives = 3, frame = 0;
+    let bullets = [], enemies = [], stars = [];
+    const ship = { x: W / 2, y: H - 80, w: 38, h: 44, speed: 6 };
+    const keys = {};
+
+    for (let i = 0; i < 45; i++) {
+      stars.push({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 1.8 + 0.5, s: Math.random() * 1.5 + 0.5 });
+    }
+
+    window.addEventListener("keydown", (e) => keys[e.key] = true);
+    window.addEventListener("keyup", (e) => keys[e.key] = false);
+
+    function moveTouch(clientX) {
+      const rect = canvas.getBoundingClientRect();
+      ship.x = Math.max(24, Math.min(W - 24, clientX - rect.left));
+    }
+    canvas.addEventListener("touchmove", (e) => { e.preventDefault(); moveTouch(e.touches[0].clientX); }, { passive: false });
+    canvas.addEventListener("mousemove", (e) => { if (playing) moveTouch(e.clientX); });
+
+    function startGame() {
+      score = 0; lives = 3; frame = 0;
+      bullets = []; enemies = [];
+      ship.x = W / 2; ship.y = H - 80;
+      scoreEl.textContent = score;
+      livesEl.textContent = "❤️❤️❤️";
+      overlay.style.display = "none";
+      playing = true;
+      loop();
+    }
+    startBtn.addEventListener("click", startGame);
+
+    function drawShip() {
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.moveTo(ship.x, ship.y - 22);
+      ctx.lineTo(ship.x - 20, ship.y + 20);
+      ctx.lineTo(ship.x, ship.y + 12);
+      ctx.lineTo(ship.x + 20, ship.y + 20);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#f97316";
+      ctx.beginPath();
+      ctx.arc(ship.x, ship.y + 18, 5 + Math.random() * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function endGame() {
+      playing = false;
+      titleEl.textContent = "Game Over!";
+      descEl.innerHTML = `आपका कुल स्कोर: <b>${score}</b>`;
+      startBtn.textContent = "फिर से खेलें";
+      overlay.style.display = "flex";
+    }
+
+    function loop() {
+      if (!playing) return;
+      frame++;
+      ctx.clearRect(0, 0, W, H);
+
+      // Background Stars
+      ctx.fillStyle = "#ffffff";
+      stars.forEach(st => {
+        st.y += st.s;
+        if (st.y > H) { st.y = 0; st.x = Math.random() * W; }
+        ctx.globalAlpha = 0.6;
+        ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+
+      // Keyboard movement
+      if ((keys["ArrowLeft"] || keys["a"]) && ship.x > 24) ship.x -= ship.speed;
+      if ((keys["ArrowRight"] || keys["d"]) && ship.x < W - 24) ship.x += ship.speed;
+
+      // Auto-fire lasers
+      if (frame % 14 === 0) {
+        bullets.push({ x: ship.x, y: ship.y - 24, r: 4 });
+      }
+
+      // Spawn enemies
+      const spawnRate = Math.max(22, 55 - Math.floor(score / 10));
+      if (frame % spawnRate === 0) {
+        const r = 16 + Math.random() * 14;
+        enemies.push({ x: r + Math.random() * (W - r * 2), y: -30, r, speed: 2.5 + Math.random() * 2 + score * 0.015 });
+      }
+
+      drawShip();
+
+      // Update Bullets
+      ctx.fillStyle = "#facc15";
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.y -= 9;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+        if (b.y < -10) bullets.splice(i, 1);
+      }
+
+      // Update Enemies
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        e.y += e.speed;
+
+        ctx.fillStyle = "#f43f5e";
+        ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2); ctx.fill();
+
+        // Bullet hit check
+        let hit = false;
+        for (let j = bullets.length - 1; j >= 0; j--) {
+          if (Math.hypot(e.x - bullets[j].x, e.y - bullets[j].y) < e.r + bullets[j].r) {
+            bullets.splice(j, 1);
+            enemies.splice(i, 1);
+            score += 10;
+            scoreEl.textContent = score;
+            hit = true;
+            break;
+          }
+        }
+        if (hit) continue;
+
+        // Ship collision or missed enemy
+        if (Math.hypot(e.x - ship.x, e.y - ship.y) < e.r + 16 || e.y > H + e.r) {
+          enemies.splice(i, 1);
+          lives--;
+          livesEl.textContent = "❤️".repeat(Math.max(0, lives));
+          if (lives <= 0) return endGame();
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
 
